@@ -75,7 +75,15 @@ class RequestValidationErrorResponse(BaseModel):
 
 
 class SearchRequest(BaseModel):
-    query: str
+    # every field is optional; the filters that are given are combined (AND)
+    query: str | None = None
+    branches: list[str] | None = None    # docs matching any branch / branch_ar
+    stability: str | None = None         # docs matching stability / stability_ar
+    income: str | None = None            # low (<1.2M), medium (<2.2M), high (>=2.2M) on salary_iraq
+    skills: list[str] | None = None      # docs matching any skills_set / skills_set_ar
+    mbti: str | None = None              # docs whose mbti_types contains this type
+    workplaces: list[str] | None = None  # docs matching any workplaces / workplaces_ar
+    interests: list[str] | None = None   # docs whose related_majors have any of these tags
 
 class BranchRequest(BaseModel):
     branch: str
@@ -87,5 +95,7 @@ class MajorSearchRequest(BaseModel):
     mbti: str | None = None
     hs: str | None = None
     gpa: float | None = None       # docs whose gpa <= this
+    is_private: bool | None = None
+    jobs: list[int] | None = None  # docs whose dept_id is in related_majors of any of these jobs
     lat: float | None = None       # lat + lon -> only docs within 100 km, closest first
     lon: float | None = None

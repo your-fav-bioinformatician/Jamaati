@@ -124,9 +124,20 @@ export const getCatalogTitles = (lang) => cached(`catalog-titles:${lang}`, () =>
 /** GET /catalog/branches → sorted branch names */
 export const getCatalogBranches = (lang) => cached(`catalog-branches:${lang}`, () => request(`/catalog/branches?${q(lang)}`));
 
-/** POST /catalog/search → full catalog docs whose text matches any query word (either language). */
-export const searchCatalog = (query, lang, signal) =>
-  request(`/catalog/search?${q(lang)}`, { method: 'POST', body: { query }, signal });
+/** GET /catalog/filters → localized filter options for the catalog screen. */
+export const getCatalogFilters = (lang) => cached(`catalog-filters:${lang}`, () => request(`/catalog/filters?${q(lang)}`));
+
+/** POST /catalog/filters → localized filter options narrowed by active filters. */
+export const postCatalogFilters = (filters, lang, signal) =>
+  request(`/catalog/filters?${q(lang)}`, { method: 'POST', body: filters ?? {}, signal });
+
+/** POST /catalog/search → full catalog docs matching all provided filters (AND). */
+export const searchCatalog = (filters, lang, signal) =>
+  request(`/catalog/search?${q(lang)}`, {
+    method: 'POST',
+    body: typeof filters === 'string' ? { query: filters } : filters,
+    signal,
+  });
 
 /** POST /catalog/branch → full catalog docs of one branch (named in either language). */
 export const getCatalogBranch = (branch, lang, signal) =>
@@ -144,6 +155,16 @@ export const searchMajors = (filters, lang, signal) =>
 
 /** GET /majors/titles → [{ id, full_name, hs, gpa }] for every department. */
 export const getMajorTitles = (lang) => cached(`major-titles:${lang}`, () => request(`/majors/titles?${q(lang)}`, { timeoutMs: SLOW_MS }));
+
+/** POST /majors/filters → localized filter options narrowed by active filters. */
+export const postMajorFilters = (filters, lang, signal) =>
+  request(`/majors/filters?${q(lang)}`, { method: 'POST', body: filters ?? {}, signal });
+
+/** GET /majors/tags → sorted list of distinct interest tags. */
+export const getMajorTags = (lang = 'en') => cached(`major-tags:${lang}`, () => request(`/majors/tags?${q(lang)}`));
+
+/** GET /majors/jobs → [{ id, name }] for jobs linked to at least one major. */
+export const getMajorJobs = (lang) => cached(`major-jobs:${lang}`, () => request(`/majors/jobs?${q(lang)}`));
 
 /** GET /majors/{dept_id} → one localized majors_info doc ({ id, full_name, description, … }). */
 export const getMajor = (id, lang, signal) => request(`/majors/${encodeURIComponent(id)}?${q(lang)}`, { signal });

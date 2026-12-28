@@ -1,10 +1,10 @@
 // Majors search: POST /majors/search (api/search.py) with whichever filters
 // are set (combined with AND). Every filter lives in the URL
-// (?q, hs, gpa, mbti, lat, lon), so a reload or the back button from a
-// department restores the same search.
-import { useState } from 'react';
+// (?q, hs, gpa, mbti, tags, jobs, private, lat, lon), so a reload or the
+// back button from a department restores the same search.
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { searchMajors } from '../api/client';
+import { postMajorFilters, searchMajors } from '../api/client';
 import { useFetch } from '../api/useFetch';
 import { fill } from '../i18n';
 import { useLang } from '../i18n/LangProvider';
@@ -15,6 +15,7 @@ import { hp, wp } from '../theme/responsive';
 import { AppCard, FieldInput, FieldLabel, FieldSelect, GhostButton, Icon, SecondaryButton, ToggleSwitch } from '../theme/widgets';
 import { EmptyState, Fetched, PageHeader } from '../shared/Status';
 import { MajorCard } from '../shared/MajorCard';
+import { MultiSelect } from '../shared/MultiSelect';
 import { useSyncedParam } from '../shared/useSyncedParam';
 import { parseGpa } from '../quiz/intake';
 import '../shared/page.css';
@@ -33,6 +34,12 @@ export default function SearchScreen() {
 
   const hs = isOption(TRACKS, params.get('hs')) ? params.get('hs') : null;
   const mbti = isOption(MBTI_TYPES, params.get('mbti')) ? params.get('mbti') : null;
+  const selectedTags = useMemo(() => [...new Set(params.getAll('tags').filter(Boolean))], [params]);
+  const selectedJobs = useMemo(
+    () => [...new Set(params.getAll('jobs').filter((v) => /^\d+$/.test(v)).map(Number))],
+    [params],
+  );
+  const privateOnly = params.get('private') === '1';
   const lat = Number.parseFloat(params.get('lat'));
   const lon = Number.parseFloat(params.get('lon'));
   const near = Number.isFinite(lat) && Number.isFinite(lon);
@@ -43,11 +50,32 @@ export default function SearchScreen() {
     ...(hs && { hs }),
     ...(mbti && { mbti }),
     ...(gpa !== null && { gpa }),
+    ...(selectedTags.length && { tags: selectedTags }),
+    ...(selectedJobs.length && { jobs: selectedJobs }),
+    ...(privateOnly && { is_private: true }),
     ...(near && { lat, lon }),
   };
   const active = Object.keys(filters).length > 0;
   const key = `${JSON.stringify(filters)}|${lang}`;
+  const filtersResult = useFetch((signal) => postMajorFilters(filters, lang, signal), `major-filters:${key}`);
   const result = useFetch((signal) => searchMajors(filters, lang, signal), key, active);
+
+  const facetData = filtersResult.data;
+  const trackOptions = useMemo(() => {
+    if (!facetData?.hs) return TRACKS;
+    const allowed = new Set(facetData.hs);
+    return TRACKS.filter((o) => allowed.has(o.value) || o.value === hs);
+  }, [facetData, hs]);
+  const mbtiOptions = useMemo(() => {
+    if (!facetData?.mbti_types) return MBTI_TYPES;
+    const allowed = new Set(facetData.mbti_types);
+    return MBTI_TYPES.filter((o) => allowed.has(o.value) || o.value === mbti);
+  }, [facetData, mbti]);
+  const tagOptions = useMemo(() => facetData?.tags ?? [], [facetData]);
+  const jobOptions = useMemo(
+    () => (facetData?.jobs ?? []).map((job) => ({ value: job.id, label: job.name })),
+    [facetData],
+  );
 
   const setParam = (name, value) =>
     setParams(
@@ -55,6 +83,17 @@ export default function SearchScreen() {
         const next = new URLSearchParams(prev);
         if (value === null || value === undefined || value === '') next.delete(name);
         else next.set(name, value);
+        return next;
+      },
+      { replace: true },
+    );
+
+  const setListParam = (name, values) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete(name);
+        for (const v of values) next.append(name, String(v));
         return next;
       },
       { replace: true },
@@ -98,6 +137,15 @@ export default function SearchScreen() {
 
   const clearAll = () => setParams({}, { replace: true });
 
+  const emptyFor = (opts) =>
+    filtersResult.status === 'loading' && !opts.length
+      ? s.common.loading
+      : filtersResult.status === 'error'
+        ? s.common.error
+        : t.noOptions;
+  const tagsEmpty = emptyFor(tagOptions);
+  const jobsEmpty = emptyFor(jobOptions);
+
   return (
     <div className="page">
       <div className="page__inner">
@@ -114,7 +162,7 @@ export default function SearchScreen() {
           <div className="search__grid">
             <div>
               <FieldLabel htmlFor="search-hs">{t.track}</FieldLabel>
-              <FieldSelect id="search-hs" options={TRACKS} placeholder={t.anyTrack} clearable value={hs} onChange={(v) => setParam('hs', v)} />
+              <FieldSelect id="search-hs" options={trackOptions} placeholder={t.anyTrack} clearable value={hs} onChange={(v) => setParam('hs', v)} />
             </div>
             <div>
               <FieldLabel htmlFor="search-gpa">{t.gpa}</FieldLabel>
@@ -125,15 +173,48 @@ export default function SearchScreen() {
             </div>
             <div>
               <FieldLabel htmlFor="search-mbti">{t.mbti}</FieldLabel>
-              <FieldSelect id="search-mbti" options={MBTI_TYPES} placeholder={t.anyMbti} clearable value={mbti} onChange={(v) => setParam('mbti', v)} />
+              <FieldSelect id="search-mbti" options={mbtiOptions} placeholder={t.anyMbti} clearable value={mbti} onChange={(v) => setParam('mbti', v)} />
+            </div>
+          </div>
+
+          <div className="search__row">
+            <div>
+              <FieldLabel htmlFor="search-tags">{t.tags}</FieldLabel>
+              <MultiSelect
+                id="search-tags"
+                options={tagOptions}
+                selected={selectedTags}
+                onChange={(v) => setListParam('tags', v)}
+                placeholder={t.tagsPlaceholder}
+                emptyText={tagsEmpty}
+                removeLabel={t.removeOption}
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="search-jobs">{t.jobs}</FieldLabel>
+              <MultiSelect
+                id="search-jobs"
+                options={jobOptions}
+                selected={selectedJobs}
+                onChange={(v) => setListParam('jobs', v)}
+                placeholder={t.jobsPlaceholder}
+                emptyText={jobsEmpty}
+                removeLabel={t.removeOption}
+              />
             </div>
           </div>
 
           <div className="search__footer">
-            <button type="button" role="switch" aria-checked={near} className="search__near" onClick={toggleNear} disabled={locating}>
-              <ToggleSwitch on={near} />
-              <span style={AppText.body({ percent: 1.7 })}>{locating ? t.locating : t.nearMe}</span>
-            </button>
+            <div className="search__toggles">
+              <button type="button" role="switch" aria-checked={near} className="search__near" onClick={toggleNear} disabled={locating}>
+                <ToggleSwitch on={near} />
+                <span style={AppText.body({ percent: 1.7 })}>{locating ? t.locating : t.nearMe}</span>
+              </button>
+              <button type="button" role="switch" aria-checked={privateOnly} className="search__near" onClick={() => setParam('private', privateOnly ? null : '1')}>
+                <ToggleSwitch on={privateOnly} />
+                <span style={AppText.body({ percent: 1.7 })}>{t.privateOnly}</span>
+              </button>
+            </div>
             {active && <GhostButton label={t.clear} onClick={clearAll} />}
           </div>
         </AppCard>
